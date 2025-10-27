@@ -1,0 +1,277 @@
+/*
+===========================
+ REAL-TIME CHAT APPLICATION
+ Using Node.js + Express + Socket.io + React
+===========================
+
+📁 Project Structure (for understanding)
+chat-app/
+│
+├── server.js                // Backend server
+└── client/
+    ├── src/
+    │   ├── App.js           // React frontend
+    │   ├── App.css          // Styles
+    │   └── index.js
+    └── package.json
+*/
+
+/////////////////////////////
+// 🧩 1. BACKEND: server.js
+/////////////////////////////
+
+// Run this with: node server.js
+const express = require("express");
+const http = require("http");
+const { Server } = require("socket.io");
+const cors = require("cors");
+
+const app = express();
+app.use(cors());
+
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: {
+    origin: "http://localhost:3000",
+    methods: ["GET", "POST"]
+  }
+});
+
+let users = [];
+
+io.on("connection", (socket) => {
+  console.log("User connected:", socket.id);
+
+  // User joins the chat
+  socket.on("join", (username) => {
+    users.push({ id: socket.id, name: username });
+    io.emit("userList", users);
+    io.emit("message", { user: "System", text: `${username} joined the chat.` });
+  });
+
+  // Handle sending messages
+  socket.on("sendMessage", (data) => {
+    io.emit("message", data);
+  });
+
+  // Handle user disconnect
+  socket.on("disconnect", () => {
+    const user = users.find((u) => u.id === socket.id);
+    if (user) {
+      io.emit("message", { user: "System", text: `${user.name} left the chat.` });
+      users = users.filter((u) => u.id !== socket.id);
+      io.emit("userList", users);
+    }
+    console.log("User disconnected:", socket.id);
+  });
+});
+
+app.get("/", (req, res) => {
+  res.send("✅ Real-Time Chat Server Running...");
+});
+
+const PORT = 5000;
+server.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+
+
+
+/////////////////////////////
+// 💬 2. FRONTEND: App.js
+/////////////////////////////
+
+/*
+Paste this inside client/src/App.js
+Run using: npm start (inside client folder)
+*/
+
+import React, { useState, useEffect } from "react";
+import io from "socket.io-client";
+import "./App.css";
+
+const socket = io("http://localhost:5000");
+
+function App() {
+  const [username, setUsername] = useState("");
+  const [joined, setJoined] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [users, setUsers] = useState([]);
+
+  useEffect(() => {
+    socket.on("message", (data) => setMessages((prev) => [...prev, data]));
+    socket.on("userList", (userList) => setUsers(userList));
+    return () => {
+      socket.off("message");
+      socket.off("userList");
+    };
+  }, []);
+
+  const joinChat = () => {
+    if (username.trim() !== "") {
+      socket.emit("join", username);
+      setJoined(true);
+    }
+  };
+
+  const sendMessage = () => {
+    if (message.trim() !== "") {
+      socket.emit("sendMessage", { user: username, text: message });
+      setMessage("");
+    }
+  };
+
+  return (
+    <div className="chat-container">
+      {!joined ? (
+        <div className="login">
+          <h2>Join Chat Room</h2>
+          <input
+            type="text"
+            placeholder="Enter your name"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+          <button onClick={joinChat}>Join</button>
+        </div>
+      ) : (
+        <div className="chat-box">
+          <div className="users">
+            <h3>Active Users</h3>
+            <ul>
+              {users.map((u) => (
+                <li key={u.id}>{u.name}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="messages">
+            <div className="chat-log">
+              {messages.map((msg, i) => (
+                <div key={i} className="msg">
+                  <strong>{msg.user}:</strong> {msg.text}
+                </div>
+              ))}
+            </div>
+
+            <div className="input-area">
+              <input
+                type="text"
+                placeholder="Type your message..."
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+              />
+              <button onClick={sendMessage}>Send</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
+
+
+
+/////////////////////////////
+// 🎨 3. STYLING: App.css
+/////////////////////////////
+
+/*
+Paste this inside client/src/App.css
+*/
+
+body {
+  background: #f5f5f5;
+  font-family: "Poppins", sans-serif;
+}
+
+.chat-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+}
+
+.login {
+  background: white;
+  padding: 30px;
+  border-radius: 12px;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+  text-align: center;
+}
+
+.login input {
+  padding: 10px;
+  width: 200px;
+  margin: 10px 0;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+}
+
+.login button {
+  padding: 10px 15px;
+  background: #007bff;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.chat-box {
+  display: flex;
+  width: 80%;
+  height: 80%;
+  background: white;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
+}
+
+.users {
+  width: 25%;
+  background: #282c34;
+  color: white;
+  padding: 20px;
+}
+
+.messages {
+  width: 75%;
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+}
+
+.chat-log {
+  flex: 1;
+  overflow-y: auto;
+  border: 1px solid #ccc;
+  padding: 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+}
+
+.msg {
+  margin: 5px 0;
+}
+
+.input-area {
+  display: flex;
+  gap: 10px;
+}
+
+.input-area input {
+  flex: 1;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+}
+
+.input-area button {
+  padding: 10px 15px;
+  background: #007bff;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
